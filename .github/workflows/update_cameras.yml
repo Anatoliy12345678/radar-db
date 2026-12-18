@@ -17,23 +17,40 @@ jobs:
       - name: Download and convert OSM cameras for Russia
         run: |
           python3 -c '
-          import urllib.request, urllib.parse, json
+          import urllib.request, urllib.parse, json, time
 
-          query = """[out:json][timeout:180];
+          query = """[out:json][timeout:120];
           area["ISO3166-1"="RU"][admin_level=2]->.ru;
           node["highway"="speed_camera"](area.ru);
           out body;"""
 
-          url = "https://overpass-api.de" + "/api/interpreter"
+          servers = [
+              "https://kumi.systems" + "/api/interpreter",
+              "https://mail.ru" + "/api/interpreter",
+              "https://overpass-api.de" + "/api/interpreter"
+          ]
+
           data = urllib.parse.urlencode({"data": query}).encode("utf-8")
           headers = {
-              "User-Agent": "AntiRadarAppBuilder/1.0 (https://github.com)",
+              "User-Agent": "AntiRadarAppBuilder/1.0",
               "Accept": "application/json"
           }
-          req = urllib.request.Request(url, data=data, headers=headers)
 
-          with urllib.request.urlopen(req, timeout=190) as resp:
-              raw = json.loads(resp.read().decode("utf-8"))
+          raw = None
+          for url in servers:
+              try:
+                  print(f"Trying {url}...")
+                  req = urllib.request.Request(url, data=data, headers=headers)
+                  with urllib.request.urlopen(req, timeout=130) as resp:
+                      raw = json.loads(resp.read().decode("utf-8"))
+                      print(f"Success from {url}")
+                      break
+              except Exception as e:
+                  print(f"Failed {url}: {e}")
+                  time.sleep(2)
+
+          if not raw:
+              raise RuntimeError("All Overpass mirrors failed")
 
           cameras = []
           for el in raw.get("elements", []):
@@ -67,3 +84,4 @@ jobs:
           git add cameras_ru.json
           git commit -m "Update Russia cameras database" || exit 0
           git push
+
